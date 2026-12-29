@@ -1,0 +1,15 @@
+{
+  "name": "airpulse-bridge",
+  "version": "2.3.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build:exe": "node scripts/build-bridge-exe.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "postject": "1.0.0-alpha.6"
+  }
+}

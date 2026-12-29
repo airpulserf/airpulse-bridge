@@ -1,0 +1,65 @@
+name: Build and release Windows bridge
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          architecture: x64
+      - name: Check source and release ref
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF_TYPE -ne 'tag') {
+            throw 'Select the existing version tag when dispatching a release.'
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag must match package version v$version"
+          }
+          node --experimental-vm-modules scripts/check-source.mjs
+      - run: npm ci
+      - run: npm run build:exe
+      - run: npm run smoke
+      - name: Collect and hash delivery files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = "AirPulse-Bridge-v$version-win-x64.exe"
+          $names = @($exe, 'wifi-bridge.mjs', 'start-wifi-bridge.bat', 'start-lan-target.bat', 'setup-firewall.bat', 'README.md')
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item -LiteralPath "dist/bridge/$exe" -Destination release
+          Copy-Item -LiteralPath $names[1..5] -Destination release
+          $lines = foreach ($name in $names) {
+            $hash = (Get-FileHash -LiteralPath "release/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          [IO.File]::WriteAllText("$pwd/release/SHA256SUMS.txt", ($lines -join "`n") + "`n")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirPulse-Bridge-win-x64
+          path: release/
+          if-no-files-found: error
+      - uses: actions/attest-build-provenance@v2
+        continue-on-error: true
+        with:
+          subject-path: release/*.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: release/*
+          fail_on_unmatched_files: true
+          body_path: release/SHA256SUMS.txt
